@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>高機能学習タイマー</title>
+    <style>
+        :root { --primary: #6200ea; --bg: #f5f5f5; --surface: #ffffff; --text: #333; --danger: #d32f2f; --warning: #ff9800; --success: #2e7d32; }
+        body { font-family: 'Helvetica Neue', Arial, sans-serif; background: var(--bg); color: var(--text); padding: 20px; display: flex; justify-content: center; min-height: 100vh; margin: 0; }
+        .container { background: var(--surface); width: 100%; max-width: 500px; border-radius: 16px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); overflow: hidden; display: flex; flex-direction: column; }
+        
+        /* Tabs */
+        .tabs { display: flex; background: #e0e0e0; }
+        .tab-btn { flex: 1; padding: 15px; border: none; background: none; font-weight: bold; cursor: pointer; color: #666; transition: 0.3s; }
+        .tab-btn.active { background: var(--surface); color: var(--primary); border-bottom: 3px solid var(--primary); }
+
+        /* Timer Area */
+        .timer-section { padding: 2rem; text-align: center; }
+        .sync-status { font-size: 0.8rem; color: #888; margin-bottom: 10px; min-height: 1.2em; display: flex; align-items: center; justify-content: center; gap: 5px; }
+        .sync-icon { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #ccc; }
+        .sync-icon.active { background: var(--success); }
+        .sync-icon.error { background: var(--danger); }
+        
+        select { padding: 12px; width: 100%; border: 1px solid #ddd; border-radius: 8px; font-size: 1rem; margin-bottom: 15px; background: #fff; }
+        .time-display { font-size: 4.5rem; margin: 10px 0; font-variant-numeric: tabular-nums; font-weight: 300; letter-spacing: -2px; }
+        
+        /* Controls */
+        .controls { display: flex; gap: 10px; justify-content: center; margin-top: 20px; }
+        .btn { padding: 12px 24px; border-radius: 50px; border: none; font-weight: bold; cursor: pointer; color: white; min-width: 80px; box-shadow: 0 2px 5px rgba(0,0,0,0.2); transition: transform 0.1s; }
+        .btn:active { transform: scale(0.95); }
+        .btn-start { background: var(--primary); }
+        .btn-stop { background: var(--danger); }
+        .btn-reset { background: #e0e0e0; color: #333; }
+        
+        /* Stats & Form */
+        .stats-section { background: #fafafa; padding: 20px; flex-grow: 1; border-top: 1px solid #eee; }
+        
+        /* Add Label Form */
+        .add-form { background: #fff; padding: 15px; border-radius: 10px; border: 1px solid #eee; margin-bottom: 20px; }
+        .form-row { display: flex; gap: 10px; margin-bottom: 10px; }
+        .form-row input[type="text"] { flex: 1; padding: 10px; border: 1px solid #ddd; border-radius: 6px; }
+        .page-settings { display: none; background: #f9f9f9; padding: 10px; border-radius: 6px; margin-top: 10px; border: 1px solid #eee; }
+        .page-settings.active { display: block; animation: fadeIn 0.3s; }
+        .page-inputs { display: flex; align-items: center; gap: 5px; margin-top: 5px; }
+        .page-inputs input { width: 60px; padding: 5px; text-align: center; border: 1px solid #ddd; border-radius: 4px; }
+        .toggle-switch { display: flex; align-items: center; gap: 10px; font-size: 0.9rem; cursor: pointer; user-select: none; }
+        
+        /* List Items */
+        .stat-item { background: white; padding: 12px; margin-bottom: 8px; border-radius: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); position: relative; border-left: 4px solid transparent; }
+        .stat-item.active { border-left-color: var(--primary); background: #f3e5f5; }
+        
+        .item-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+        .item-name { font-weight: bold; font-size: 1.1rem; }
+        .item-meta { font-size: 0.85rem; color: #666; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+        
+        /* Page Progress Style (Red Box Request) */
+        .page-progress { color: #d32f2f; background: #fff; border: 1px solid #ffcdd2; padding: 2px 6px; border-radius: 4px; font-weight: 500; font-size: 0.9rem; margin-top: 4px; display: inline-block;}
+        
+        /* Days Ago Badge */
+        .days-badge { padding: 2px 6px; border-radius: 4px; font-size: 0.75rem; color: white; background: #bbb; }
+        .days-badge.alert { background: var(--danger); animation: pulse 2s infinite; }
+        
+        .delete-btn { background: none; border: none; color: #999; font-size: 1.2rem; cursor: pointer; padding: 0 5px; }
+        .delete-btn:hover { color: var(--danger); }
+
+        /* Timer Input */
+        .timer-inputs { display: none; margin-bottom: 10px; }
+        .timer-inputs.active { display: block; }
+
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.7; } 100% { opacity: 1; } }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="tabs">
+        <button class="tab-btn active" onclick="switchMode('stopwatch')">ストップウォッチ</button>
+        <button class="tab-btn" onclick="switchMode('timer')">タイマー</button>
+    </div>
+
+    <div class="timer-section">
+        <div class="sync-status"><span id="syncIcon" class="sync-icon"></span> <span id="syncText">準備中...</span></div>
+        
+        <select id="labelSelect" onchange="selectLabel(this.value)"></select>
+
+        <div id="timerInputArea" class="timer-inputs">
+            <input type="number" id="minutesInput" value="25" min="1" style="width:60px; padding:5px; text-align:center;"> 分
+            <button onclick="setTimerPreset(25)" class="btn" style="padding:5px 10px; background:white; color:var(--primary); border:1px solid var(--primary); min-width:auto;">25</button>
+        </div>
+
+        <div class="time-display" id="timeDisplay">00:00:00</div>
+
+        <div class="controls">
+            <button id="btnStart" class="btn btn-start" onclick="toggleTimer()">開始</button>
+            <button id="btnStop" class="btn btn-stop" onclick="stopAndSave()" disabled>完了・保存</button>
+            <button id="btnReset" class="btn btn-reset" onclick="resetTimer()">リセット</button>
+        </div>
+    </div>
+
+    <div class="stats-section">
+        <div class="add-form">
+            <div class="form-row">
+                <input type="text" id="newLabelInput" placeholder="科目名 (例: 数学)">
+                <button onclick="addLabel()" class="btn" style="background:var(--primary); padding:8px 15px; font-size:0.9rem;">追加</button>
+            </div>
+            <label class="toggle-switch">
+                <input type="checkbox" id="pageTrackCheck" onchange="togglePageSettings()">
+                勉強ページ数を記録する
+            </label>
+            <div id="pageSettings" class="page-settings">
+                <div>範囲設定:</div>
+                <div class="page-inputs">
+                    <input type="number" id="startPageInput" placeholder="開始"> p ～ 
+                    <input type="number" id="endPageInput" placeholder="終了"> p
+                </div>
+            </div>
+        </div>
+
+        <ul id="statsList" style="list-style:none; padding:0;"></ul>
+    </div>
+</div>
+
+<script>
+    // ▼▼▼ ここにGASのウェブアプリURLを貼り付けてください ▼▼▼
+    const API_URL = "https://script.google.com/macros/s/AKfycbzwxUEJLxFWE3CJnF7k92XA7xtuvAMN1obLJPXRDkESVPRuCsE00_sBvQuucPaS1kSG/exec"; 
+    // ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
+
+    /* Data Structure Example:
+       labels: {
+         "Math": {
+            totalTime: 120000, 
+            lastDate: 1704067200000, 
+            hasPages: true,
+            startP: 10,
+            endP: 100,
+            currentP: 25
+         }
+       }
+    */
+    let state = {
+        mode: 'stopwatch', isRunning: false, startTime: 0, elapsed: 0,
+        timerDuration: 25*60*1000, timerRemaining: 25*60*1000,
+        intervalId: null, currentLabel: null,
+        labels: {} 
+    };
+
+    let audioCtx = null;
+
+    // --- Audio ---
+    function initAudio() {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+    }
+    function playChime() {
+        initAudio();
+        const now = audioCtx.currentTime;
+        const osc = (f,s,d) => {
+            const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+            o.frequency.value = f; g.gain.setValueAtTime(0.3, s); g.gain.exponentialRampToValueAtTime(0.001, s+d);
+            o.connect(g); g.connect(audioCtx.destination); o.start(s); o.stop(s+d);
+        };
+        osc(880, now, 2.0); osc(698.46, now+0.6, 2.5);
+    }
+
+    // --- Data Sync ---
+    const syncText = document.getElementById('syncText');
+    const syncIcon = document.getElementById('syncIcon');
+
+    async function loadData() {
+        if(!API_URL || API_URL.includes("ここに")) {
+            const local = localStorage.getItem('studyTimerV2');
+            if(local) { state.labels = JSON.parse(local); renderLabels(); }
+            syncText.innerText = "オフラインモード";
+            return;
+        }
+        syncText.innerText = "同期中...";
+        try {
+            const res = await fetch(API_URL);
+            const data = await res.json();
+            if(data && typeof data === 'object') {
+                state.labels = data;
+                renderLabels();
+                syncText.innerText = "同期完了";
+                syncIcon.classList.add('active');
+            }
+        } catch(e) {
+            console.error(e);
+            syncText.innerText = "同期失敗";
+            syncIcon.classList.add('error');
+            const local = localStorage.getItem('studyTimerV2');
+            if(local) { state.labels = JSON.parse(local); renderLabels(); }
+        }
+    }
+
+    async function saveData(sessionLog = null) {
+        // Local Save
+        localStorage.setItem('studyTimerV2', JSON.stringify(state.labels));
+        
+        if(!API_URL || API_URL.includes("ここに")) return;
+
+        syncText.innerText = "保存中...";
+        syncIcon.classList.remove('active');
+
+        try {
+            // Send both state (Data) and log (Log) in one request
+            const payload = { 
+                data: state.labels,
+                log: sessionLog 
+            };
+
+            await fetch(API_URL, {
+                method: 'POST',
+                body: JSON.stringify(payload)
+            });
+
+            syncText.innerText = "保存完了";
+            syncIcon.classList.add('active');
+        } catch(e) {
+            syncText.innerText = "保存失敗";
+            syncIcon.classList.add('error');
+        }
+    }
+
+    // --- Timer Logic ---
+    function toggleTimer() {
+        initAudio();
+        const select = document.getElementById('labelSelect');
+        state.currentLabel = select.value;
+        if (!state.currentLabel) return alert("科目を選択してください");
+        
+        if (state.isRunning) pauseTimer();
+        else startTimer();
+    }
+
+    function startTimer() {
+        if(state.isRunning) return;
+        state.isRunning = true;
+        state.startTime = Date.now();
+        document.getElementById('btnStart').innerText = "一時停止";
+        document.getElementById('btnStart').style.background = "#ff9800";
+        document.getElementById('btnStop').disabled = false;
+        
+        state.intervalId = setInterval(() => {
+            const now = Date.now();
+            const delta = now - state.startTime;
+            state.startTime = now;
+            if(state.mode === 'stopwatch') {
+                state.elapsed += delta;
+                updateDisplay(state.elapsed);
+            } else {
+                state.timerRemaining -= delta;
+                if(state.timerRemaining <= 0) { state.timerRemaining = 0; finishTimer(); }
+                updateDisplay(state.timerRemaining);
+            }
+        }, 100);
+    }
+
+    function pauseTimer() {
+        state.isRunning = false;
+        clearInterval(state.intervalId);
+        document.getElementById('btnStart').innerText = "再開";
+        document.getElementById('btnStart').style.background = "";
+    }
+
+    function finishTimer() {
+        pauseTimer();
+        playChime();
+        alert("タイマー終了！");
+    }
+
+    function stopAndSave() {
+        pauseTimer();
+        const label = state.currentLabel;
+        if(!label) return;
+
+        const timeToAdd = state.mode === 'stopwatch' ? state.elapsed : (state.timerDuration - state.timerRemaining);
+        const durationSec = Math.floor(timeToAdd / 1000);
+
+        if (timeToAdd <= 0) return;
+
+        // Update basic stats
+        const target = state.labels[label];
+        // Ensure object structure (migration)
+        if (typeof target === 'number') {
+            state.labels[label] = { totalTime: target, lastDate: Date.now(), hasPages: false };
+        }
+        
+        state.labels[label].totalTime = (state.labels[label].totalTime || 0) + timeToAdd;
+        state.labels[label].lastDate = Date.now();
+
+        // Check Pages (Ask user)
+        let updatedPage = state.labels[label].currentP;
+        if (state.labels[label].hasPages) {
+            const range = `${state.labels[label].startP}p ~ ${state.labels[label].endP}p`;
+            const current = state.labels[label].currentP || state.labels[label].startP;
+            const input = prompt(`【${label}】の学習お疲れ様です。\n現在何ページまで進みましたか？\n(範囲: ${range} / 前回: ${current}p)`, current);
+            
+            if (input !== null && input.trim() !== "") {
+                updatedPage = parseInt(input);
+                state.labels[label].currentP = updatedPage;
+            }
+        }
+
+        // Prepare Log Data
+        const logData = {
+            label: label,
+            durationSec: durationSec,
+            startP: state.labels[label].hasPages ? state.labels[label].startP : null,
+            endP: state.labels[label].hasPages ? state.labels[label].endP : null,
+            currentP: state.labels[label].hasPages ? updatedPage : null
+        };
+
+        saveData(logData); // Save State AND Log
+        renderLabels();
+        resetTimer();
+    }
+
+    function resetTimer() {
+        pauseTimer();
+        state.elapsed = 0;
+        updateTimerSettings(); 
+        document.getElementById('btnStart').innerText = "開始";
+        document.getElementById('btnStart').style.background = "";
+        document.getElementById('btnStop').disabled = true;
+        updateDisplay(state.mode === 'stopwatch' ? 0 : state.timerDuration);
+    }
+
+    function switchMode(m) {
+        if(state.isRunning && !confirm("切り替えるとリセットされます。よろしいですか？")) return;
+        state.mode = m;
+        resetTimer();
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        event.target.classList.add('active');
+        document.getElementById('timerInputArea').classList.toggle('active', m === 'timer');
+        updateDisplay(m === 'timer' ? state.timerDuration : 0);
+    }
+
+    // --- UI/UX Helpers ---
+    function togglePageSettings() {
+        const isChecked = document.getElementById('pageTrackCheck').checked;
+        const settings = document.getElementById('pageSettings');
+        settings.classList.toggle('active', isChecked);
+    }
+
+    function addLabel() {
+        const nameInput = document.getElementById('newLabelInput');
+        const name = nameInput.value.trim();
+        const hasPages = document.getElementById('pageTrackCheck').checked;
+        
+        if(!name) return;
+        if(state.labels[name]) return alert("既に存在します");
+
+        let labelObj = {
+            totalTime: 0,
+            lastDate: null,
+            hasPages: hasPages
+        };
+
+        if (hasPages) {
+            const startP = parseInt(document.getElementById('startPageInput').value);
+            const endP = parseInt(document.getElementById('endPageInput').value);
+            if (isNaN(startP) || isNaN(endP)) return alert("ページ範囲を正しく入力してください");
+            labelObj.startP = startP;
+            labelObj.endP = endP;
+            labelObj.currentP = startP; // Initial value
+        }
+
+        state.labels[name] = labelObj;
+        state.currentLabel = name;
+        
+        saveData(); 
+        renderLabels();
+        
+        // Reset Form
+        nameInput.value = '';
+        document.getElementById('pageTrackCheck').checked = false;
+        document.getElementById('pageSettings').classList.remove('active');
+        document.getElementById('startPageInput').value = '';
+        document.getElementById('endPageInput').value = '';
+    }
+
+    function deleteLabel(name) {
+        if(confirm(`「${name}」を削除しますか？`)) {
+            delete state.labels[name];
+            if(state.currentLabel === name) state.currentLabel = null;
+            saveData();
+            renderLabels();
+        }
+    }
+
+    function selectLabel(val) { state.currentLabel = val; renderLabels(); }
+
+    function renderLabels() {
+        const list = document.getElementById('statsList');
+        const select = document.getElementById('labelSelect');
+        const currentSel = state.currentLabel; // keep selection
+
+        list.innerHTML = '';
+        select.innerHTML = '<option value="" disabled>科目を選択...</option>';
+
+        if(Object.keys(state.labels).length === 0) {
+            select.innerHTML += '<option disabled>科目を追加してください</option>';
+        }
+
+        const now = Date.now();
+
+        for(const [name, data] of Object.entries(state.labels)) {
+            // Handle legacy number format if exists
+            const totalTime = (typeof data === 'number') ? data : (data.totalTime || 0);
+            const lastDate = (typeof data === 'object') ? data.lastDate : null;
+            
+            // Days Ago Logic
+            let daysAgoHtml = '';
+            if (lastDate) {
+                const diffTime = Math.abs(now - lastDate);
+                const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+                const alertClass = diffDays >= 3 ? 'alert' : ''; // 3 days rule
+                const text = diffDays === 0 ? '今日' : `${diffDays}日前`;
+                daysAgoHtml = `<span class="days-badge ${alertClass}">${text}</span>`;
+            } else {
+                daysAgoHtml = `<span class="days-badge" style="background:#ddd; color:#999;">未実施</span>`;
+            }
+
+            // Page Progress Logic
+            let pageHtml = '';
+            if (data.hasPages) {
+                const s = data.startP;
+                const e = data.endP;
+                const c = data.currentP || s;
+                pageHtml = `<br><span class="page-progress">${s}p～${e}p 現在${c}p</span>`;
+            }
+
+            const li = document.createElement('li');
+            li.className = 'stat-item';
+            if(name === currentSel) li.classList.add('active');
+            
+            li.innerHTML = `
+                <div class="item-header">
+                    <span class="item-name">${name}</span>
+                    <button class="delete-btn" onclick="deleteLabel('${name}')">×</button>
+                </div>
+                <div class="item-meta">
+                    <span>⏱ ${formatTime(totalTime)}</span>
+                    ${daysAgoHtml}
+                    ${pageHtml}
+                </div>
+            `;
+            list.appendChild(li);
+
+            const op = document.createElement('option');
+            op.value = name; 
+            op.innerText = name;
+            if (name === currentSel) op.selected = true;
+            select.appendChild(op);
+        }
+    }
+
+    function updateTimerSettings() {
+        const minInput = document.getElementById('minutesInput');
+        if(!minInput) return;
+        const min = parseInt(minInput.value);
+        if(min > 0) {
+            state.timerDuration = min * 60 * 1000;
+            state.timerRemaining = state.timerDuration;
+            if(!state.isRunning && state.mode === 'timer') updateDisplay(state.timerRemaining);
+        }
+    }
+    function setTimerPreset(m) { document.getElementById('minutesInput').value = m; updateTimerSettings(); }
+    
+    function formatTime(ms) {
+        const s = Math.floor(ms / 1000);
+        return `${String(Math.floor(s/3600)).padStart(2,'0')}:${String(Math.floor((s%3600)/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+    }
+    function updateDisplay(ms) { document.getElementById('timeDisplay').innerText = formatTime(ms); }
+
+    // Init
+    document.getElementById('minutesInput').addEventListener('change', updateTimerSettings);
+    loadData();
+</script>
+</body>
+</html>
